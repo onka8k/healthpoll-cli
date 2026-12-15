@@ -90,4 +90,40 @@ func TestPollOneMismatch(t *testing.T) {
 	if res.OK || res.Status != 503 {
 		t.Fatalf("expected a failed check: %+v", res)
 	}
+	if res.Error == "" {
+		t.Fatal("expected a note about the mismatch")
+	}
+}
+
+func TestPollAllKeepsOrder(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	eps := []Endpoint{
+		{Name: "alpha", URL: srv.URL, Method: "GET", Expect: 200, Timeout: time.Second},
+		{Name: "beta", URL: srv.URL, Method: "GET", Expect: 200, Timeout: time.Second},
+		{Name: "gamma", URL: srv.URL, Method: "GET", Expect: 200, Timeout: time.Second},
+	}
+	results := NewPoller(3).PollAll(context.Background(), eps)
+	if len(results) != len(eps) {
+		t.Fatalf("want %d results, got %d", len(eps), len(results))
+	}
+	for i, want := range []string{"alpha", "beta", "gamma"} {
+		if results[i].Name != want {
+			t.Fatalf("index %d = %q, want %q", i, results[i].Name, want)
+		}
+		if results[i].OK {
+			t.Fatalf("%s should have failed", want)
+		}
+	}
+}
+
+func TestBuildSummaryCounts(t *testing.T) {
+	results := []Result{{Name: "alpha", OK: true}, {Name: "beta", OK: false}}
+	s := BuildSummary(results, time.Unix(0, 0).UTC())
+	if s.Total != 2 || s.Healthy != 1 {
+		t.Fatalf("unexpected summary: %+v", s)
+	}
 }
